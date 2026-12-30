@@ -223,3 +223,40 @@ fn test_try_build_validates_api_key_and_client_is_clone() {
     .expect("trimmed key should succeed");
   let _cloned = client.clone();
 }
+
+#[tokio::test]
+async fn test_get_file_parses_rfc5987_and_delimited_content_disposition() {
+  let (mock_server, client) = common::setup().await;
+
+  Mock::given(method("GET"))
+    .and(path("/Files/recordId/1/fieldId/2/fileId/10/file"))
+    .respond_with(
+      ResponseTemplate::new(200)
+        .set_body_bytes(b"ok".to_vec())
+        .insert_header(
+          "content-disposition",
+          "attachment; filename=\"fallback.pdf\"; filename*=UTF-8''Q1%20Report%20%28Final%29.pdf",
+        ),
+    )
+    .mount(&mock_server)
+    .await;
+
+  let resp = client.get_file(1, 2, 10).await.unwrap();
+  assert_eq!(resp.file_name.as_deref(), Some("Q1 Report (Final).pdf"));
+
+  Mock::given(method("GET"))
+    .and(path("/Files/recordId/1/fieldId/2/fileId/11/file"))
+    .respond_with(
+      ResponseTemplate::new(200)
+        .set_body_bytes(b"ok".to_vec())
+        .insert_header(
+          "content-disposition",
+          "attachment; filename=plain.txt; size=2",
+        ),
+    )
+    .mount(&mock_server)
+    .await;
+
+  let resp2 = client.get_file_stream(1, 2, 11).await.unwrap();
+  assert_eq!(resp2.file_name.as_deref(), Some("plain.txt"));
+}
