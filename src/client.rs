@@ -195,6 +195,39 @@ impl OnspringClient {
     Ok((status, headers, bytes))
   }
 
+  pub(crate) async fn request_stream(
+    &self,
+    method: Method,
+    path: &str,
+    query: &[(&str, String)],
+  ) -> Result<reqwest::Response> {
+    let url = format!("{}{}", self.base_url, path);
+    let response = self
+      .http_client
+      .request(method, &url)
+      .headers(self.default_headers())
+      .query(query)
+      .send()
+      .await?;
+
+    let status = response.status();
+
+    if !status.is_success() {
+      let message = response
+        .json::<serde_json::Value>()
+        .await
+        .ok()
+        .and_then(|v| v.get("message")?.as_str().map(String::from))
+        .unwrap_or_default();
+      return Err(OnspringError::Api {
+        status_code: status.as_u16(),
+        message,
+      });
+    }
+
+    Ok(response)
+  }
+
   pub(crate) async fn request_multipart<T: DeserializeOwned>(
     &self,
     path: &str,

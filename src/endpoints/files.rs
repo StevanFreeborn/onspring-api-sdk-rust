@@ -2,7 +2,9 @@ use reqwest::Method;
 
 use crate::client::OnspringClient;
 use crate::error::Result;
-use crate::models::{CreatedWithIdResponse, FileInfo, FileResponse, SaveFileRequest};
+use crate::models::{
+  CreatedWithIdResponse, FileInfo, FileResponse, FileStreamResponse, SaveFileRequest,
+};
 
 impl OnspringClient {
   /// Gets a file's metadata information.
@@ -53,6 +55,44 @@ impl OnspringClient {
       file_name,
       data,
     })
+  }
+
+  /// Downloads a file's content as a stream without buffering the entire payload in memory.
+  pub async fn get_file_stream(
+    &self,
+    record_id: i32,
+    field_id: i32,
+    file_id: i32,
+  ) -> Result<FileStreamResponse> {
+    let path = format!(
+      "/Files/recordId/{}/fieldId/{}/fileId/{}/file",
+      record_id, field_id, file_id
+    );
+    let response = self.request_stream(Method::GET, &path, &[]).await?;
+    let headers = response.headers();
+
+    let content_type = headers
+      .get("content-type")
+      .and_then(|v| v.to_str().ok())
+      .map(String::from);
+
+    let file_name = headers
+      .get("content-disposition")
+      .and_then(|v| v.to_str().ok())
+      .and_then(|v| {
+        v.split("filename=")
+          .nth(1)
+          .map(|s| s.trim_matches('"').to_string())
+      });
+
+    let content_length = response.content_length();
+
+    Ok(FileStreamResponse::new(
+      content_type,
+      file_name,
+      content_length,
+      response,
+    ))
   }
 
   /// Uploads a file attachment.
