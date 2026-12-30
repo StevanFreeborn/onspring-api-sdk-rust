@@ -11,10 +11,15 @@ documentation = "https://docs.rs/onspring-api-sdk-rust"
 [lib]
 name = "onspring"
 
+[features]
+default = ["native-tls"]
+native-tls = ["reqwest/native-tls"]
+rustls-tls = ["reqwest/rustls-tls-native-roots"]
+
 [dependencies]
 bytes = "1"
 futures-core = "0.3"
-reqwest = { version = "0.12", features = ["json", "multipart", "stream"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "stream"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

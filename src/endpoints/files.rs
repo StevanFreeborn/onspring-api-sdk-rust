@@ -44,11 +44,7 @@ impl OnspringClient {
     let file_name = headers
       .get("content-disposition")
       .and_then(|v| v.to_str().ok())
-      .and_then(|v| {
-        v.split("filename=")
-          .nth(1)
-          .map(|s| s.trim_matches('"').to_string())
-      });
+      .and_then(parse_content_disposition_filename);
 
     Ok(FileResponse {
       content_type,
@@ -79,11 +75,7 @@ impl OnspringClient {
     let file_name = headers
       .get("content-disposition")
       .and_then(|v| v.to_str().ok())
-      .and_then(|v| {
-        v.split("filename=")
-          .nth(1)
-          .map(|s| s.trim_matches('"').to_string())
-      });
+      .and_then(parse_content_disposition_filename);
 
     let content_length = response.content_length();
 
@@ -127,4 +119,56 @@ impl OnspringClient {
       .request_no_content(Method::DELETE, &path, &[], Option::<&()>::None)
       .await
   }
+}
+
+/// Parses a filename from an HTTP `Content-Disposition` header, preferring RFC 5987 `filename*`
+/// over standard `filename=` when both are present.
+fn parse_content_disposition_filename(header: &str) -> Option<String> {
+  let mut plain_filename: Option<String> = None;
+
+  for part in header.split(';') {
+    let trimmed = part.trim();
+    if let Some((key, val)) = trimmed.split_once('=') {
+      let key_lower = key.trim().to_ascii_lowercase();
+      let val = val.trim();
+
+      if key_lower == "filename*" {
+        // Format: charset'language'percent-encoded-value (e.g., UTF-8''Q1%20Report.pdf)
+        let encoded = val.splitn(3, '\'').nth(2).unwrap_or(val);
+        let decoded = percent_decode(encoded);
+        if !decoded.is_empty() {
+          return Some(decoded);
+        }
+      } else if key_lower == "filename" {
+        let unquoted = val.trim_matches('"').trim();
+        if !unquoted.is_empty() {
+          plain_filename = Some(unquoted.to_string());
+        }
+      }
+    }
+  }
+
+  plain_filename
+}
+
+fn percent_decode(input: &str) -> String {
+  let bytes = input.as_bytes();
+  let mut out = Vec::with_capacity(bytes.len());
+  let mut i = 0;
+
+  while i < bytes.len() {
+    if bytes[i] == b'%' && i + 2 < bytes.len() {
+      if let Ok(hex) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
+        if let Ok(val) = u8::from_str_radix(hex, 16) {
+          out.push(val);
+          i += 3;
+          continue;
+        }
+      }
+    }
+    out.push(bytes[i]);
+    i += 1;
+  }
+
+  String::from_utf8_lossy(&out).into_owned()
 }
