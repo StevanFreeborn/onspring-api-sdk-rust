@@ -159,6 +159,7 @@ async fn test_get_file_info_not_found() {
   if let Err(onspring::OnspringError::Api {
     status_code,
     message,
+    ..
   }) = result
   {
     assert_eq!(status_code, 404);
@@ -166,4 +167,59 @@ async fn test_get_file_info_not_found() {
   } else {
     panic!("Expected Api error");
   }
+}
+
+#[tokio::test]
+async fn test_api_error_captures_retry_after_header() {
+  let (mock_server, client) = common::setup().await;
+
+  Mock::given(method("GET"))
+    .and(path("/Files/recordId/1/fieldId/2/fileId/3"))
+    .respond_with(
+      ResponseTemplate::new(429)
+        .insert_header("retry-after", "12")
+        .set_body_json(serde_json::json!({ "message": "Rate limit exceeded" })),
+    )
+    .mount(&mock_server)
+    .await;
+
+  let err = client.get_file_info(1, 2, 3).await.unwrap_err();
+  match err {
+    onspring::OnspringError::Api {
+      status_code,
+      message,
+      retry_after,
+    } => {
+      assert_eq!(status_code, 429);
+      assert_eq!(message, "Rate limit exceeded");
+      assert_eq!(retry_after.as_deref(), Some("12"));
+    }
+    other => panic!("Expected Api error, got {other:?}"),
+  }
+}
+
+#[test]
+fn test_try_build_validates_api_key_and_client_is_clone() {
+  let empty_err = onspring::OnspringClient::builder("   ")
+    .try_build()
+    .err()
+    .expect("empty key should fail");
+  assert!(matches!(
+    empty_err,
+    onspring::OnspringError::InvalidArgument(_)
+  ));
+
+  let invalid_err = onspring::OnspringClient::builder("bad\nkey")
+    .try_build()
+    .err()
+    .expect("newline in key should fail");
+  assert!(matches!(
+    invalid_err,
+    onspring::OnspringError::InvalidArgument(_)
+  ));
+
+  let client = onspring::OnspringClient::builder(" valid-key ")
+    .try_build()
+    .expect("trimmed key should succeed");
+  let _cloned = client.clone();
 }
