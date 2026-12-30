@@ -7,7 +7,11 @@ pub enum OnspringError {
 
   /// The API returned a non-success status code.
   #[error("API error (status {status_code}): {message}")]
-  Api { status_code: u16, message: String },
+  Api {
+    status_code: u16,
+    message: String,
+    retry_after: Option<String>,
+  },
 
   /// A serialization or deserialization error occurred.
   #[error("Serialization error: {0}")]
