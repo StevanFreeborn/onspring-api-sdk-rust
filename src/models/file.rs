@@ -25,6 +25,43 @@ pub struct FileResponse {
   pub data: Bytes,
 }
 
+/// A streaming response for a downloaded file.
+#[derive(Debug)]
+pub struct FileStreamResponse {
+  pub content_type: Option<String>,
+  pub file_name: Option<String>,
+  pub content_length: Option<u64>,
+  response: reqwest::Response,
+}
+
+impl FileStreamResponse {
+  pub(crate) fn new(
+    content_type: Option<String>,
+    file_name: Option<String>,
+    content_length: Option<u64>,
+    response: reqwest::Response,
+  ) -> Self {
+    Self {
+      content_type,
+      file_name,
+      content_length,
+      response,
+    }
+  }
+
+  /// Reads the next chunk of bytes from the response stream.
+  pub async fn chunk(&mut self) -> crate::error::Result<Option<Bytes>> {
+    Ok(self.response.chunk().await?)
+  }
+
+  /// Consumes this response and returns an async stream of byte chunks.
+  pub fn bytes_stream(
+    self,
+  ) -> impl futures_core::Stream<Item = std::result::Result<Bytes, reqwest::Error>> {
+    self.response.bytes_stream()
+  }
+}
+
 /// Request to upload a file.
 #[derive(Debug, Clone)]
 pub struct SaveFileRequest {

@@ -51,6 +51,59 @@ async fn test_get_file_content() {
 }
 
 #[tokio::test]
+async fn test_get_file_stream() {
+  let (mock_server, client) = common::setup().await;
+
+  let file_bytes = b"streamed file content payload";
+  Mock::given(method("GET"))
+    .and(path("/Files/recordId/1/fieldId/2/fileId/3/file"))
+    .respond_with(
+      ResponseTemplate::new(200)
+        .set_body_bytes(file_bytes.to_vec())
+        .insert_header("content-type", "application/pdf")
+        .insert_header(
+          "content-disposition",
+          "attachment; filename=\"streamed.pdf\"",
+        ),
+    )
+    .mount(&mock_server)
+    .await;
+
+  let mut stream_resp = client.get_file_stream(1, 2, 3).await.unwrap();
+  assert_eq!(stream_resp.content_type.as_deref(), Some("application/pdf"));
+  assert_eq!(stream_resp.file_name.as_deref(), Some("streamed.pdf"));
+  assert_eq!(stream_resp.content_length, Some(file_bytes.len() as u64));
+
+  let mut collected = Vec::new();
+  while let Some(chunk) = stream_resp.chunk().await.unwrap() {
+    collected.extend_from_slice(&chunk);
+  }
+  assert_eq!(collected.as_slice(), file_bytes);
+}
+
+#[tokio::test]
+async fn test_get_file_stream_not_found() {
+  let (mock_server, client) = common::setup().await;
+
+  Mock::given(method("GET"))
+    .and(path("/Files/recordId/1/fieldId/2/fileId/404/file"))
+    .respond_with(ResponseTemplate::new(404).set_body_json(serde_json::json!({
+      "message": "File not found"
+    })))
+    .mount(&mock_server)
+    .await;
+
+  let err = client.get_file_stream(1, 2, 404).await.unwrap_err();
+  assert!(matches!(
+    err,
+    onspring::OnspringError::Api {
+      status_code: 404,
+      ..
+    }
+  ));
+}
+
+#[tokio::test]
 async fn test_upload_file() {
   let (mock_server, client) = common::setup().await;
 
